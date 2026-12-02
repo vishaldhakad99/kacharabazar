@@ -25,24 +25,25 @@ const isCloudinaryConfigured = () => {
   );
 };
 
-// Initialize ImageKit instance
-let imagekit = null;
-if (isImageKitConfigured()) {
-  imagekit = new ImageKit({
+// Initialize cloud clients lazily after dotenv config has loaded
+const getImageKitClient = () => {
+  if (!isImageKitConfigured()) return null;
+  return new ImageKit({
     publicKey: process.env.IMAGEKIT_PUBLIC_KEY,
     privateKey: process.env.IMAGEKIT_PRIVATE_KEY,
     urlEndpoint: process.env.IMAGEKIT_URL_ENDPOINT,
   });
-}
+};
 
-// Initialize Cloudinary instance
-if (isCloudinaryConfigured()) {
+const configureCloudinary = () => {
+  if (!isCloudinaryConfigured()) return false;
   cloudinary.config({
     cloud_name: process.env.CLOUDINARY_CLOUD_NAME,
     api_key: process.env.CLOUDINARY_API_KEY,
     api_secret: process.env.CLOUDINARY_API_SECRET,
   });
-}
+  return true;
+};
 
 router.post('/', protect, upload.single('image'), async (req, res) => {
   try {
@@ -54,7 +55,8 @@ router.post('/', protect, upload.single('image'), async (req, res) => {
     }
 
     // 1. Priority 1: ImageKit Storage
-    if (isImageKitConfigured() && imagekit) {
+    const imagekit = getImageKitClient();
+    if (imagekit) {
       try {
         const fileBuffer = fs.readFileSync(req.file.path);
         const uploadResult = await imagekit.upload({
@@ -76,7 +78,7 @@ router.post('/', protect, upload.single('image'), async (req, res) => {
           size: uploadResult.size,
         });
       } catch (ikErr) {
-        console.error('[ImageKit Upload Error]', ikErr);
+        console.error('[ImageKit Upload Error]', ikErr.message);
         // Fallback to local file URL
         return res.status(200).json({
           success: true,
@@ -89,7 +91,7 @@ router.post('/', protect, upload.single('image'), async (req, res) => {
     }
 
     // 2. Priority 2: Cloudinary Storage
-    if (isCloudinaryConfigured()) {
+    if (configureCloudinary()) {
       try {
         const uploadResult = await cloudinary.uploader.upload(req.file.path, {
           folder: 'kachra_bazar',
