@@ -293,5 +293,124 @@ describe('Kachra Bazar Full Stack API Tests', () => {
       expect(res.body.redemption).toHaveProperty('code');
       expect(res.body.redemption.code).toMatch(/^KB-/);
     });
+
+    it('GET /api/redemptions/me returns citizen redemptions and rejects invalid admin status', async () => {
+      const meRes = await request(app)
+        .get('/api/redemptions/me')
+        .set('Authorization', `Bearer ${citizenToken}`);
+
+      expect(meRes.statusCode).toBe(200);
+      expect(meRes.body.success).toBe(true);
+      expect(meRes.body.redemptions.length).toBeGreaterThan(0);
+
+      const redemptionId = meRes.body.redemptions[0]._id;
+      const badStatusRes = await request(app)
+        .patch(`/api/redemptions/${redemptionId}`)
+        .set('Authorization', `Bearer ${adminToken}`)
+        .send({ status: 'bogus_status' });
+
+      expect(badStatusRes.statusCode).toBe(400);
+    });
+  });
+
+  describe('5. Registration Ward Population, Dumps Clearance & Fleet Validation', () => {
+    it('POST /api/auth/register returns populated ward and preserves dotted Gmail addresses', async () => {
+      const dottedEmail = `citizen.dot.${Date.now()}@gmail.com`;
+      const regRes = await request(app)
+        .post('/api/auth/register')
+        .send({
+          name: 'Dotted Email Citizen',
+          email: dottedEmail,
+          phone: '+91 98260 55443',
+          password: 'Password123',
+          ward: sampleWardId,
+        });
+
+      expect(regRes.statusCode).toBe(201);
+      expect(regRes.body.user.email).toBe(dottedEmail.toLowerCase());
+      expect(regRes.body.user.ward).toHaveProperty('name');
+
+      const loginRes = await request(app)
+        .post('/api/auth/login')
+        .send({ email: dottedEmail, password: 'Password123' });
+
+      expect(loginRes.statusCode).toBe(200);
+      expect(loginRes.body.success).toBe(true);
+    });
+
+    it('PATCH /api/auth/profile rejects invalid ward ObjectId with 400 and updates valid profile', async () => {
+      const badRes = await request(app)
+        .patch('/api/auth/profile')
+        .set('Authorization', `Bearer ${citizenToken}`)
+        .send({ ward: 'not-an-object-id' });
+
+      expect(badRes.statusCode).toBe(400);
+
+      const goodRes = await request(app)
+        .patch('/api/auth/profile')
+        .set('Authorization', `Bearer ${citizenToken}`)
+        .send({ address: 'Updated Address, Bhopal' });
+
+      expect(goodRes.statusCode).toBe(200);
+      expect(goodRes.body.user.address).toBe('Updated Address, Bhopal');
+    });
+
+    it('Citizen dump report -> Worker clearance credits +30 bonus eco-points', async () => {
+      const userBefore = await User.findById(citizenId);
+      const balanceBefore = userBefore.ecoBalance;
+
+      const reportRes = await request(app)
+        .post('/api/dumps')
+        .set('Authorization', `Bearer ${citizenToken}`)
+        .send({
+          location: { coordinates: [77.4326, 23.2332] },
+          address: 'Behind Zone 1 Market, Bhopal',
+          photoBefore: '/uploads/sample-before.jpg',
+          description: 'Plastic waste pile near storm drain',
+          severity: 'high',
+          ward: sampleWardId,
+        });
+
+      expect(reportRes.statusCode).toBe(201);
+      const dumpId = reportRes.body.dump._id;
+
+      const clearRes = await request(app)
+        .patch(`/api/dumps/${dumpId}/clear`)
+        .set('Authorization', `Bearer ${workerToken}`)
+        .send({
+          photoAfter: '/uploads/sample-after.jpg',
+          workerNotes: 'Area cleared and disinfected',
+        });
+
+      expect(clearRes.statusCode).toBe(200);
+      expect(clearRes.body.dump.status).toBe('cleared');
+
+      const userAfter = await User.findById(citizenId);
+      expect(userAfter.ecoBalance).toBe(balanceBefore + 30);
+    });
+
+    it('GET /api/vehicles and /api/routes return seeded fleet and validate route status updates', async () => {
+      const vehiclesRes = await request(app)
+        .get('/api/vehicles')
+        .set('Authorization', `Bearer ${adminToken}`);
+
+      expect(vehiclesRes.statusCode).toBe(200);
+      expect(vehiclesRes.body.vehicles.length).toBeGreaterThan(0);
+
+      const routesRes = await request(app)
+        .get('/api/routes')
+        .set('Authorization', `Bearer ${workerToken}`);
+
+      expect(routesRes.statusCode).toBe(200);
+      expect(routesRes.body.routes.length).toBeGreaterThan(0);
+
+      const routeId = routesRes.body.routes[0]._id;
+      const badStatusRes = await request(app)
+        .patch(`/api/routes/${routeId}`)
+        .set('Authorization', `Bearer ${workerToken}`)
+        .send({ status: 'invalid_state' });
+
+      expect(badStatusRes.statusCode).toBe(400);
+    });
   });
 });
