@@ -6,16 +6,16 @@ export const protect = async (req, res, next) => {
     let token = null;
 
     // 1. Extract token from httpOnly cookie or Authorization header
-    if (req.cookies && req.cookies.token) {
+    if (req.cookies && req.cookies.token && req.cookies.token !== 'none') {
       token = req.cookies.token;
     } else if (
       req.headers.authorization &&
-      req.headers.authorization.startsWith('Bearer')
+      req.headers.authorization.startsWith('Bearer ')
     ) {
       token = req.headers.authorization.split(' ')[1];
     }
 
-    if (!token) {
+    if (!token || token === 'none') {
       return res.status(401).json({
         success: false,
         message: 'Authentication required. Please log in to access this resource.',
@@ -59,6 +59,14 @@ export const restrictTo = (...roles) => {
   };
 };
 
+export const getCookieOptions = () => ({
+  expires: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000), // 7 days
+  httpOnly: true,
+  sameSite: 'lax',
+  secure: process.env.NODE_ENV === 'production',
+  path: '/',
+});
+
 // Generate JWT token and set httpOnly cookie
 export const sendTokenResponse = (user, statusCode, res) => {
   const secret = process.env.JWT_SECRET || 'kachra_bazar_super_secure_jwt_secret_sirte_2026';
@@ -68,14 +76,7 @@ export const sendTokenResponse = (user, statusCode, res) => {
     expiresIn,
   });
 
-  const cookieOptions = {
-    expires: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000), // 7 days
-    httpOnly: true,
-    sameSite: 'lax',
-    secure: process.env.NODE_ENV === 'production',
-  };
-
-  res.cookie('token', token, cookieOptions);
+  res.cookie('token', token, getCookieOptions());
 
   const userObj = user.toObject ? user.toObject() : { ...user };
   delete userObj.passwordHash;

@@ -1,6 +1,6 @@
 import mongoose from 'mongoose';
 import { User, Ward } from '../models/index.js';
-import { sendTokenResponse } from '../middleware/auth.js';
+import { sendTokenResponse, getCookieOptions } from '../middleware/auth.js';
 
 // @desc    Register a new citizen
 // @route   POST /api/auth/register
@@ -38,16 +38,17 @@ export const register = async (req, res, next) => {
     }
 
     const user = await User.create({
-      name,
-      email: email.toLowerCase(),
-      phone,
+      name: name.trim(),
+      email: email.trim().toLowerCase(),
+      phone: phone.trim(),
       passwordHash,
       role: 'citizen',
       ward: userWard,
       address: address || '',
     });
 
-    sendTokenResponse(user, 201, res);
+    const populatedUser = await User.findById(user._id).populate('ward', 'name code city');
+    sendTokenResponse(populatedUser, 201, res);
   } catch (err) {
     next(err);
   }
@@ -104,10 +105,8 @@ export const login = async (req, res, next) => {
 // @route   POST /api/auth/logout
 // @access  Public
 export const logout = (req, res) => {
-  res.cookie('token', 'none', {
-    expires: new Date(Date.now() + 10 * 1000),
-    httpOnly: true,
-  });
+  const { expires, ...clearOpts } = getCookieOptions();
+  res.clearCookie('token', clearOpts);
 
   res.status(200).json({
     success: true,
@@ -171,9 +170,17 @@ export const updateProfile = async (req, res, next) => {
     const { name, phone, ward, address, avatar } = req.body;
 
     const fieldsToUpdate = {};
-    if (name) fieldsToUpdate.name = name;
-    if (phone) fieldsToUpdate.phone = phone;
-    if (ward) fieldsToUpdate.ward = ward;
+    if (name && name.trim()) fieldsToUpdate.name = name.trim();
+    if (phone && phone.trim()) fieldsToUpdate.phone = phone.trim();
+    if (ward !== undefined && ward !== '') {
+      if (!mongoose.Types.ObjectId.isValid(ward)) {
+        return res.status(400).json({
+          success: false,
+          message: 'Invalid ward selected.',
+        });
+      }
+      fieldsToUpdate.ward = ward;
+    }
     if (address !== undefined) fieldsToUpdate.address = address;
     if (avatar !== undefined) fieldsToUpdate.avatar = avatar;
 
