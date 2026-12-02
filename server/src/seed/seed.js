@@ -1,5 +1,5 @@
+import '../config/env.js';
 import mongoose from 'mongoose';
-import dotenv from 'dotenv';
 import bcrypt from 'bcryptjs';
 import { connectDB, disconnectDB } from '../config/db.js';
 import {
@@ -18,8 +18,6 @@ import {
   IssueReport,
 } from '../models/index.js';
 import { ECO_RULES } from '../config/ecoRules.js';
-
-dotenv.config();
 
 const DEMO_PASSWORD = 'Demo@1234';
 

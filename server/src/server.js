@@ -1,17 +1,17 @@
+import './config/env.js';
 import express from 'express';
 import http from 'http';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import dotenv from 'dotenv';
 import cors from 'cors';
 import helmet from 'helmet';
 import morgan from 'morgan';
 import cookieParser from 'cookie-parser';
 
-import { connectDB } from './config/db.js';
+import { connectDB, disconnectDB } from './config/db.js';
 import { initSocket } from './services/socket.js';
-import { startVehicleSimulator } from './services/vehicleSimulator.js';
+import { startVehicleSimulator, stopVehicleSimulator } from './services/vehicleSimulator.js';
 import { notFound, errorHandler } from './middleware/errorHandler.js';
 import { apiLimiter, authLimiter } from './middleware/rateLimiter.js';
 
@@ -31,9 +31,6 @@ import notificationRoutes from './routes/notificationRoutes.js';
 import announcementRoutes from './routes/announcementRoutes.js';
 import issueRoutes from './routes/issueRoutes.js';
 import uploadRoutes from './routes/uploadRoutes.js';
-
-// Load environment variables
-dotenv.config();
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -167,6 +164,18 @@ if (process.env.NODE_ENV !== 'test') {
       console.log(` 🎓 Institute: SIRTE, Sagar Group of Institutions, Bhopal`);
       console.log(`=======================================================`);
     });
+
+    const shutdown = async (signal) => {
+      console.log(`\n[Server] ${signal} received. Shutting down gracefully...`);
+      stopVehicleSimulator();
+      server.close(async () => {
+        await disconnectDB();
+        process.exit(0);
+      });
+    };
+
+    process.once('SIGINT', () => shutdown('SIGINT'));
+    process.once('SIGTERM', () => shutdown('SIGTERM'));
   }).catch((err) => {
     console.error('Fatal Database Connection Failure:', err);
   });
