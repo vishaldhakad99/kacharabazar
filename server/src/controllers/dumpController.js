@@ -1,3 +1,4 @@
+import mongoose from 'mongoose';
 import { DumpReport, User, Ward, Notification } from '../models/index.js';
 import { creditPoints } from '../services/pointsService.js';
 import { ECO_RULES } from '../config/ecoRules.js';
@@ -17,8 +18,12 @@ export const reportDump = async (req, res, next) => {
       });
     }
 
-    let reportWard = ward || req.user.ward;
-    if (!reportWard) {
+    let reportWard = null;
+    if (ward && mongoose.Types.ObjectId.isValid(ward)) {
+      reportWard = ward;
+    } else if (req.user.ward && mongoose.Types.ObjectId.isValid(req.user.ward)) {
+      reportWard = req.user.ward;
+    } else {
       const defaultWard = await Ward.findOne();
       reportWard = defaultWard?._id;
     }
@@ -90,13 +95,15 @@ export const getDumps = async (req, res, next) => {
         { ward: req.user.ward, status: { $in: ['open', 'assigned'] } },
       ];
     } else if (req.user.role === 'admin') {
-      if (ward) query.ward = ward;
+      if (ward && mongoose.Types.ObjectId.isValid(ward)) query.ward = ward;
     }
 
     if (status) query.status = status;
     if (severity) query.severity = severity;
 
-    const skip = (parseInt(page, 10) - 1) * parseInt(limit, 10);
+    const safePage = Math.max(1, parseInt(page, 10) || 1);
+    const safeLimit = Math.min(100, Math.max(1, parseInt(limit, 10) || 15));
+    const skip = (safePage - 1) * safeLimit;
     const total = await DumpReport.countDocuments(query);
 
     const dumps = await DumpReport.find(query)
@@ -105,13 +112,13 @@ export const getDumps = async (req, res, next) => {
       .populate('assignedWorker', 'name phone')
       .sort({ createdAt: -1 })
       .skip(skip)
-      .limit(parseInt(limit, 10));
+      .limit(safeLimit);
 
     res.status(200).json({
       success: true,
       total,
-      page: parseInt(page, 10),
-      totalPages: Math.ceil(total / parseInt(limit, 10)),
+      page: safePage,
+      totalPages: Math.ceil(total / safeLimit),
       dumps,
     });
   } catch (err) {
@@ -126,10 +133,18 @@ export const assignDump = async (req, res, next) => {
   try {
     const { workerId } = req.body;
 
-    if (!workerId) {
+    if (!workerId || !mongoose.Types.ObjectId.isValid(workerId)) {
       return res.status(400).json({
         success: false,
-        message: 'Worker ID is required for assignment.',
+        message: 'A valid worker ID is required for assignment.',
+      });
+    }
+
+    const worker = await User.findById(workerId);
+    if (!worker) {
+      return res.status(404).json({
+        success: false,
+        message: 'Assigned worker not found.',
       });
     }
 
@@ -205,7 +220,7 @@ export const clearDump = async (req, res, next) => {
 
     // Credit +30 bonus points to citizen who reported this dump
     let bonusTransaction = null;
-    if (!dump.bonusPointsCredited) {
+    if (!dump.bonusPointsCredited && dump.reporter) {
       dump.bonusPointsCredited = true;
       bonusTransaction = await creditPoints({
         userId: dump.reporter,
