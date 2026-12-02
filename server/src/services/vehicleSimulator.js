@@ -59,7 +59,7 @@ export const startVehicleSimulator = () => {
       }
 
       for (const route of activeRoutes) {
-        if (!route.vehicle || !route.stops || route.stops.length < 2) continue;
+        if (!route.vehicle || !route.ward || !route.stops || route.stops.length < 2) continue;
 
         const routeId = route._id.toString();
         let state = routeStates.get(routeId);
@@ -134,7 +134,7 @@ export const startVehicleSimulator = () => {
         });
 
         for (const pickup of pendingPickups) {
-          if (!pickup.location?.coordinates) continue;
+          if (!pickup.location?.coordinates || !pickup.citizen) continue;
 
           const distanceMeters = calculateDistanceMeters(
             newCoordinates,

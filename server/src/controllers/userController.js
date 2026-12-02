@@ -1,3 +1,4 @@
+import mongoose from 'mongoose';
 import { User } from '../models/index.js';
 
 // @desc    Get all users (with search, filter, pagination)
@@ -12,7 +13,7 @@ export const getUsers = async (req, res, next) => {
     if (role) {
       query.role = role;
     }
-    if (ward) {
+    if (ward && mongoose.Types.ObjectId.isValid(ward)) {
       query.ward = ward;
     }
     if (status) {
@@ -71,13 +72,15 @@ export const createUser = async (req, res, next) => {
 
     const passwordHash = await User.hashPassword(password);
 
+    const safeWard = ward && mongoose.Types.ObjectId.isValid(ward) ? ward : null;
+
     const user = await User.create({
-      name,
-      email: email.toLowerCase(),
-      phone,
+      name: name.trim(),
+      email: email.trim().toLowerCase(),
+      phone: phone.trim(),
       passwordHash,
       role,
-      ward: ward || null,
+      ward: safeWard,
       address: address || '',
     });
 
@@ -104,7 +107,15 @@ export const updateUser = async (req, res, next) => {
     if (name) fieldsToUpdate.name = name;
     if (phone) fieldsToUpdate.phone = phone;
     if (role) fieldsToUpdate.role = role;
-    if (ward !== undefined) fieldsToUpdate.ward = ward || null;
+    if (ward !== undefined) {
+      if (ward && !mongoose.Types.ObjectId.isValid(ward)) {
+        return res.status(400).json({
+          success: false,
+          message: 'Invalid ward ID.',
+        });
+      }
+      fieldsToUpdate.ward = ward || null;
+    }
     if (address !== undefined) fieldsToUpdate.address = address;
     if (isActive !== undefined) fieldsToUpdate.isActive = isActive;
     if (ecoBalance !== undefined) fieldsToUpdate.ecoBalance = ecoBalance;

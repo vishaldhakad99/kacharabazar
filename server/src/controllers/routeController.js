@@ -1,3 +1,4 @@
+import mongoose from 'mongoose';
 import { Route, Vehicle, PickupRequest } from '../models/index.js';
 import { emitToAll } from '../services/socket.js';
 
@@ -6,23 +7,13 @@ import { emitToAll } from '../services/socket.js';
 // @access  Private
 export const getRoutes = async (req, res, next) => {
   try {
-
-
-    
-    const { ward, status, date } = req.query;
+    const { ward, status } = req.query;
     const query = {};
 
-
-
-
-
-
-
-    
     if (req.user.role === 'worker') {
       query.worker = req.user.id;
-    } else {
-      if (ward) query.ward = ward;
+    } else if (ward && mongoose.Types.ObjectId.isValid(ward)) {
+      query.ward = ward;
     }
 
     if (status) query.status = status;
@@ -91,10 +82,21 @@ export const createRoute = async (req, res, next) => {
   try {
     const { name, ward, vehicle, worker, stops, scheduledFor } = req.body;
 
-    if (!name || !ward || !stops || stops.length === 0) {
+    if (!name || !ward || !mongoose.Types.ObjectId.isValid(ward) || !Array.isArray(stops) || stops.length === 0) {
       return res.status(400).json({
         success: false,
-        message: 'Route name, ward, and at least one stop are required.',
+        message: 'Route name, valid ward, and at least one stop are required.',
+      });
+    }
+
+    const hasInvalidCoord = stops.some((s) => {
+      const coords = s.location?.coordinates || s.coordinates;
+      return !Array.isArray(coords) || coords.length !== 2;
+    });
+    if (hasInvalidCoord) {
+      return res.status(400).json({
+        success: false,
+        message: 'Each stop must include valid [longitude, latitude] coordinates.',
       });
     }
 
@@ -170,6 +172,13 @@ export const updateRoute = async (req, res, next) => {
     }
 
     if (status) {
+      const allowedRouteStatuses = ['scheduled', 'in_progress', 'completed', 'cancelled'];
+      if (!allowedRouteStatuses.includes(status)) {
+        return res.status(400).json({
+          success: false,
+          message: `Invalid route status. Must be one of: ${allowedRouteStatuses.join(', ')}`,
+        });
+      }
       route.status = status;
       if (status === 'in_progress' && !route.startedAt) {
         route.startedAt = new Date();
@@ -214,6 +223,14 @@ export const updateRouteStop = async (req, res, next) => {
   try {
     const { status } = req.body;
     const { id, stopId } = req.params;
+
+    const allowedStopStatuses = ['pending', 'reached', 'completed', 'skipped'];
+    if (!allowedStopStatuses.includes(status)) {
+      return res.status(400).json({
+        success: false,
+        message: `Invalid stop status. Must be one of: ${allowedStopStatuses.join(', ')}`,
+      });
+    }
 
     const route = await Route.findById(id);
     if (!route) {

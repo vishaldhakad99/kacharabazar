@@ -1,3 +1,4 @@
+import mongoose from 'mongoose';
 import { Vehicle, VehicleLocation, Ward, Route } from '../models/index.js';
 import { broadcastVehicleLocation } from '../services/socket.js';
 
@@ -66,10 +67,10 @@ export const createVehicle = async (req, res, next) => {
   try {
     const { regNumber, type, ward, driver, capacityKg } = req.body;
 
-    if (!regNumber || !ward) {
+    if (!regNumber || !ward || !mongoose.Types.ObjectId.isValid(ward)) {
       return res.status(400).json({
         success: false,
-        message: 'Registration number and ward are required.',
+        message: 'Registration number and a valid ward are required.',
       });
     }
 
@@ -193,13 +194,15 @@ export const updateVehicleLocation = async (req, res, next) => {
       at: new Date(),
     });
 
-    broadcastVehicleLocation(vehicle.ward.toString(), {
-      vehicleId: vehicle._id,
-      regNumber: vehicle.regNumber,
-      coordinates,
-      speed: speed || 20,
-      timestamp: new Date(),
-    });
+    if (vehicle.ward) {
+      broadcastVehicleLocation(vehicle.ward.toString(), {
+        vehicleId: vehicle._id,
+        regNumber: vehicle.regNumber,
+        coordinates,
+        speed: speed || 20,
+        timestamp: new Date(),
+      });
+    }
 
     res.status(200).json({
       success: true,

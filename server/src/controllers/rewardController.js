@@ -188,6 +188,14 @@ export const getAllRedemptions = async (req, res, next) => {
 export const updateRedemptionStatus = async (req, res, next) => {
   try {
     const { status } = req.body;
+    const allowedStatuses = ['issued', 'fulfilled', 'cancelled'];
+    if (!allowedStatuses.includes(status)) {
+      return res.status(400).json({
+        success: false,
+        message: `Invalid redemption status. Allowed: ${allowedStatuses.join(', ')}`,
+      });
+    }
+
     const redemption = await Redemption.findById(req.params.id);
 
     if (!redemption) {
@@ -222,19 +230,22 @@ export const createReward = async (req, res, next) => {
   try {
     const { title, description, category, pointsCost, stock, image, partnerName, terms } = req.body;
 
-    if (!title || !description || !pointsCost) {
+    const parsedCost = parseInt(pointsCost, 10);
+    if (!title || !description || Number.isNaN(parsedCost) || parsedCost < 1) {
       return res.status(400).json({
         success: false,
-        message: 'Title, description, and pointsCost are required.',
+        message: 'Title, description, and a positive pointsCost (>= 1) are required.',
       });
     }
+
+    const parsedStock = stock !== undefined ? Math.max(0, parseInt(stock, 10) || 0) : 100;
 
     const reward = await Reward.create({
       title,
       description,
       category: category || 'vouchers',
-      pointsCost: parseInt(pointsCost, 10),
-      stock: stock !== undefined ? parseInt(stock, 10) : 100,
+      pointsCost: parsedCost,
+      stock: parsedStock,
       image: image || '',
       partnerName: partnerName || 'Bhopal Municipal Green Initiative',
       terms: terms || 'Valid for 90 days from redemption date. Non-transferable.',

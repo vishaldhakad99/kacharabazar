@@ -55,7 +55,7 @@ export const createWard = async (req, res, next) => {
   try {
     const { name, code, city, center, population, description } = req.body;
 
-    if (!name || !code || !center || !center.coordinates) {
+    if (!name || !code || !center || !Array.isArray(center.coordinates) || center.coordinates.length !== 2) {
       return res.status(400).json({
         success: false,
         message: 'Name, code, and center coordinates [lng, lat] are required.',
