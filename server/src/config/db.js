@@ -2,15 +2,19 @@ import mongoose from 'mongoose';
 import Ward from '../models/Ward.js';
 import User from '../models/User.js';
 import Reward from '../models/Reward.js';
+import Vehicle from '../models/Vehicle.js';
+import Route from '../models/Route.js';
+import PickupRequest from '../models/PickupRequest.js';
+import DumpReport from '../models/DumpReport.js';
+import Announcement from '../models/Announcement.js';
 
 let memoryServer = null;
 
-// Initial Bhopal wards, demo users, and rewards seed helper if database is fresh/empty
+// Initial Bhopal wards, demo users, fleet, routes, and rewards seed helper if database is empty
 const ensureDefaultData = async () => {
   try {
-    let firstWard = null;
-    const wardCount = await Ward.countDocuments();
-    if (wardCount === 0) {
+    let wards = await Ward.find().sort({ code: 1 });
+    if (wards.length === 0) {
       console.log('[Database] No wards detected. Seeding 8 Bhopal Wards automatically...');
       const defaultWards = [
         { name: 'Ward 10 - MP Nagar Zone 1', code: 'W-010', city: 'Bhopal', population: 38500, center: { type: 'Point', coordinates: [77.4326, 23.2332] } },
@@ -22,12 +26,12 @@ const ensureDefaultData = async () => {
         { name: 'Ward 52 - Hoshangabad Road', code: 'W-052', city: 'Bhopal', population: 48000, center: { type: 'Point', coordinates: [77.4585, 23.1855] } },
         { name: 'Ward 61 - Ayodhya Bypass', code: 'W-061', city: 'Bhopal', population: 44000, center: { type: 'Point', coordinates: [77.4695, 23.2725] } },
       ];
-      const inserted = await Ward.insertMany(defaultWards);
-      firstWard = inserted[0];
+      wards = await Ward.insertMany(defaultWards);
       console.log('[Database] 8 Bhopal Wards seeded successfully.');
-    } else {
-      firstWard = await Ward.findOne();
     }
+
+    const firstWard = wards[0];
+    const secondWard = wards[1] || firstWard;
 
     const userCount = await User.countDocuments();
     if (userCount === 0) {
@@ -71,6 +75,12 @@ const ensureDefaultData = async () => {
       console.log('[Database] Demo accounts created successfully.');
     }
 
+    const [adminUser, workerUser, citizenUser] = await Promise.all([
+      User.findOne({ role: 'admin' }),
+      User.findOne({ role: 'worker' }),
+      User.findOne({ role: 'citizen' }),
+    ]);
+
     const rewardCount = await Reward.countDocuments();
     if (rewardCount === 0) {
       console.log('[Database] No rewards detected. Seeding initial rewards catalog...');
@@ -93,8 +103,111 @@ const ensureDefaultData = async () => {
           partnerName: 'MP Madhya Kshetra Vidyut Vitaran Co. Ltd.',
           terms: 'Valid on residential domestic connections within Bhopal limits.',
         },
+        {
+          title: 'Home Composting Kit & Dual Dustbin Set',
+          description: 'Color-coded wet/dry segregation bins with organic composting starter.',
+          category: 'goods',
+          pointsCost: 150,
+          stock: 30,
+          partnerName: 'Bhopal Municipal Green Initiative',
+          terms: 'Redeemable at your ward sanitation office.',
+        },
       ]);
       console.log('[Database] Initial rewards seeded successfully.');
+    }
+
+    if (firstWard && (await Vehicle.countDocuments()) === 0) {
+      const vehicles = await Vehicle.insertMany([
+        {
+          regNumber: 'MP04-GB-1021',
+          type: 'tipper_truck',
+          ward: firstWard._id,
+          driver: workerUser?._id || null,
+          status: 'on_route',
+          capacityKg: 1500,
+          currentLocation: { type: 'Point', coordinates: firstWard.center.coordinates },
+        },
+        {
+          regNumber: 'MP04-GB-2045',
+          type: 'compactor',
+          ward: secondWard._id,
+          driver: workerUser?._id || null,
+          status: 'idle',
+          capacityKg: 3000,
+          currentLocation: { type: 'Point', coordinates: secondWard.center.coordinates },
+        },
+      ]);
+
+      if ((await Route.countDocuments()) === 0 && vehicles[0] && workerUser) {
+        const [lng, lat] = firstWard.center.coordinates;
+        await Route.create({
+          name: `${firstWard.name} Morning Sweep`,
+          ward: firstWard._id,
+          vehicle: vehicles[0]._id,
+          worker: workerUser._id,
+          status: 'in_progress',
+          startedAt: new Date(),
+          stops: [
+            { location: { type: 'Point', coordinates: [lng - 0.004, lat - 0.002] }, address: 'DB City Square Stop', order: 1, status: 'completed' },
+            { location: { type: 'Point', coordinates: [lng, lat] }, address: 'MP Nagar Zone 1 Market', order: 2, status: 'pending' },
+            { location: { type: 'Point', coordinates: [lng + 0.005, lat + 0.003] }, address: 'Chetak Bridge Junction', order: 3, status: 'pending' },
+          ],
+        });
+      }
+    }
+
+    if (firstWard && citizenUser && (await PickupRequest.countDocuments()) === 0) {
+      const [lng, lat] = firstWard.center.coordinates;
+      await PickupRequest.insertMany([
+        {
+          citizen: citizenUser._id,
+          ward: firstWard._id,
+          wasteType: 'wet',
+          address: citizenUser.address || 'Sector A, MP Nagar, Bhopal',
+          location: { type: 'Point', coordinates: [lng + 0.001, lat + 0.001] },
+          slot: '07:00 - 09:00',
+          status: 'assigned',
+          assignedWorker: workerUser?._id || null,
+        },
+        {
+          citizen: citizenUser._id,
+          ward: firstWard._id,
+          wasteType: 'recyclable',
+          address: citizenUser.address || 'Sector A, MP Nagar, Bhopal',
+          location: { type: 'Point', coordinates: [lng - 0.001, lat + 0.002] },
+          slot: '09:00 - 11:00',
+          status: 'verified',
+          segregation: 'correct',
+          pointsAwarded: 20,
+          assignedWorker: workerUser?._id || null,
+          collectedAt: new Date(Date.now() - 86400000),
+          verifiedAt: new Date(Date.now() - 82800000),
+        },
+      ]);
+    }
+
+    if (firstWard && citizenUser && (await DumpReport.countDocuments()) === 0) {
+      const [lng, lat] = firstWard.center.coordinates;
+      await DumpReport.create({
+        reporter: citizenUser._id,
+        ward: firstWard._id,
+        location: { type: 'Point', coordinates: [lng + 0.003, lat - 0.002] },
+        address: `Service Lane near ${firstWard.name}`,
+        photoBefore: 'https://images.unsplash.com/photo-1611284446314-60a58ac0deb9?w=600&auto=format&fit=crop&q=80',
+        description: 'Roadside plastic and packaging dump accumulating near corner lane.',
+        severity: 'medium',
+        status: 'open',
+      });
+    }
+
+    if (adminUser && (await Announcement.countDocuments()) === 0) {
+      await Announcement.create({
+        title: 'Swachh Survekshan: Bhopal Source Segregation Drive',
+        body: 'Separate wet organic kitchen waste and dry recyclables daily before 07:00 AM collection.',
+        ward: null,
+        createdBy: adminUser._id,
+        priority: 'normal',
+      });
     }
   } catch (err) {
     console.warn('[Database] Initial data seed check skipped:', err.message);
@@ -116,7 +229,7 @@ export const connectDB = async () => {
 
   try {
     const conn = await mongoose.connect(targetUri, {
-      serverSelectionTimeoutMS: 4000,
+      serverSelectionTimeoutMS: 2000,
     });
     console.log(`[Database] MongoDB connected successfully: ${conn.connection.host}/${conn.connection.name}`);
     await ensureDefaultData();
@@ -129,7 +242,7 @@ export const connectDB = async () => {
       try {
         console.log(`[Database] Attempting fallback to local MongoDB (${fallbackLocalUri})...`);
         const localConn = await mongoose.connect(fallbackLocalUri, {
-          serverSelectionTimeoutMS: 3000,
+          serverSelectionTimeoutMS: 2000,
         });
         console.log(`[Database] Local MongoDB connected successfully: ${localConn.connection.host}/${localConn.connection.name}`);
         await ensureDefaultData();
