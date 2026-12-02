@@ -1,3 +1,4 @@
+import mongoose from 'mongoose';
 import { PickupRequest, User, Ward, Vehicle, Notification } from '../models/index.js';
 import { creditPoints } from '../services/pointsService.js';
 import { ECO_RULES } from '../config/ecoRules.js';
@@ -18,8 +19,12 @@ export const createPickup = async (req, res, next) => {
     }
 
     // Determine user's ward or fallback to first ward
-    let requestWard = ward || req.user.ward;
-    if (!requestWard) {
+    let requestWard = null;
+    if (ward && mongoose.Types.ObjectId.isValid(ward)) {
+      requestWard = ward;
+    } else if (req.user.ward && mongoose.Types.ObjectId.isValid(req.user.ward)) {
+      requestWard = req.user.ward;
+    } else {
       const defaultWard = await Ward.findOne();
       requestWard = defaultWard?._id;
     }
@@ -73,7 +78,7 @@ export const getPickups = async (req, res, next) => {
         { ward: req.user.ward, status: { $in: ['pending', 'assigned', 'on_the_way'] } },
       ];
     } else if (req.user.role === 'admin') {
-      if (ward) query.ward = ward;
+      if (ward && mongoose.Types.ObjectId.isValid(ward)) query.ward = ward;
     }
 
     if (status) query.status = status;
@@ -82,7 +87,9 @@ export const getPickups = async (req, res, next) => {
       query.address = { $regex: search, $options: 'i' };
     }
 
-    const skip = (parseInt(page, 10) - 1) * parseInt(limit, 10);
+    const safePage = Math.max(1, parseInt(page, 10) || 1);
+    const safeLimit = Math.min(100, Math.max(1, parseInt(limit, 10) || 15));
+    const skip = (safePage - 1) * safeLimit;
     const total = await PickupRequest.countDocuments(query);
 
     const pickups = await PickupRequest.find(query)
@@ -92,13 +99,13 @@ export const getPickups = async (req, res, next) => {
       .populate('assignedVehicle', 'regNumber type')
       .sort({ createdAt: -1 })
       .skip(skip)
-      .limit(parseInt(limit, 10));
+      .limit(safeLimit);
 
     res.status(200).json({
       success: true,
       total,
-      page: parseInt(page, 10),
-      totalPages: Math.ceil(total / parseInt(limit, 10)),
+      page: safePage,
+      totalPages: Math.ceil(total / safeLimit),
       pickups,
     });
   } catch (err) {
@@ -159,7 +166,7 @@ export const cancelPickup = async (req, res, next) => {
       });
     }
 
-    if (pickup.citizen.toString() !== req.user.id && req.user.role !== 'admin') {
+    if (pickup.citizen?.toString() !== req.user.id && req.user.role !== 'admin') {
       return res.status(403).json({
         success: false,
         message: 'You can only cancel your own pickup requests.',
@@ -195,10 +202,15 @@ export const assignPickup = async (req, res, next) => {
   try {
     const { workerId, vehicleId } = req.body;
 
-    if (!workerId || !vehicleId) {
+    if (
+      !workerId ||
+      !vehicleId ||
+      !mongoose.Types.ObjectId.isValid(workerId) ||
+      !mongoose.Types.ObjectId.isValid(vehicleId)
+    ) {
       return res.status(400).json({
         success: false,
-        message: 'Worker and Vehicle are required for assignment.',
+        message: 'Valid Worker and Vehicle IDs are required for assignment.',
       });
     }
 
@@ -221,20 +233,22 @@ export const assignPickup = async (req, res, next) => {
       .populate('assignedWorker', 'name phone')
       .populate('assignedVehicle', 'regNumber type currentLocation');
 
-    // Notify citizen
-    const notif = await Notification.create({
-      user: pickup.citizen,
-      title: '🚚 Pickup Assigned',
-      body: `Your pickup request has been assigned to worker ${populated.assignedWorker?.name} with vehicle ${populated.assignedVehicle?.regNumber}.`,
-      type: 'pickup_status',
-      link: `/dashboard/pickups/${pickup._id}`,
-    });
+    // Notify citizen if still active
+    if (pickup.citizen) {
+      const notif = await Notification.create({
+        user: pickup.citizen,
+        title: '🚚 Pickup Assigned',
+        body: `Your pickup request has been assigned to worker ${populated.assignedWorker?.name} with vehicle ${populated.assignedVehicle?.regNumber}.`,
+        type: 'pickup_status',
+        link: `/dashboard/pickups/${pickup._id}`,
+      });
 
-    notifyUser(pickup.citizen.toString(), {
-      type: 'pickup:assigned',
-      pickup: populated,
-      notification: notif,
-    });
+      notifyUser(pickup.citizen.toString(), {
+        type: 'pickup:assigned',
+        pickup: populated,
+        notification: notif,
+      });
+    }
 
     // Notify worker
     notifyUser(workerId, {
@@ -289,20 +303,22 @@ export const updatePickupStatus = async (req, res, next) => {
       .populate('assignedWorker', 'name phone')
       .populate('assignedVehicle', 'regNumber type');
 
-    // Notify citizen
-    const notif = await Notification.create({
-      user: pickup.citizen,
-      title: `Pickup ${status.replace('_', ' ').toUpperCase()}`,
-      body: `Your waste pickup status has changed to '${status.replace('_', ' ')}'.`,
-      type: 'pickup_status',
-      link: `/dashboard/pickups/${pickup._id}`,
-    });
+    // Notify citizen if present
+    if (pickup.citizen) {
+      const notif = await Notification.create({
+        user: pickup.citizen,
+        title: `Pickup ${status.replace('_', ' ').toUpperCase()}`,
+        body: `Your waste pickup status has changed to '${status.replace('_', ' ')}'.`,
+        type: 'pickup_status',
+        link: `/dashboard/pickups/${pickup._id}`,
+      });
 
-    notifyUser(pickup.citizen.toString(), {
-      type: 'pickup:updated',
-      pickup: populated,
-      notification: notif,
-    });
+      notifyUser(pickup.citizen.toString(), {
+        type: 'pickup:updated',
+        pickup: populated,
+        notification: notif,
+      });
+    }
 
     emitToAll('pickup:updated', populated);
 
@@ -372,7 +388,7 @@ export const verifyPickup = async (req, res, next) => {
 
     // Credit points atomically to citizen with double-credit protection
     let pointsTransaction = null;
-    if (pointsToAward > 0) {
+    if (pointsToAward > 0 && pickup.citizen) {
       pointsTransaction = await creditPoints({
         userId: pickup.citizen,
         amount: pointsToAward,
@@ -424,7 +440,7 @@ export const submitFeedback = async (req, res, next) => {
       });
     }
 
-    if (pickup.citizen.toString() !== req.user.id) {
+    if (pickup.citizen?.toString() !== req.user.id) {
       return res.status(403).json({
         success: false,
         message: 'You can only submit feedback for your own pickup requests.',
