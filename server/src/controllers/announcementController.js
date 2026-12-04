@@ -68,11 +68,9 @@ export const createAnnouncement = async (req, res, next) => {
       type: 'announcement',
       link: '/dashboard',
     }));
-
     if (notifs.length > 0) {
       await Notification.insertMany(notifs);
     }
-
     res.status(201).json({
       success: true,
       message: 'Announcement published and broadcasted successfully.',
