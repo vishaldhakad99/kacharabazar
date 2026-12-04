@@ -12,7 +12,6 @@ export const getAnnouncements = async (req, res, next) => {
     if (ward) {
       query.$or = [{ ward: null }, { ward }];
     }
-
     const announcements = await Announcement.find(query)
       .populate('ward', 'name code city')
       .populate('createdBy', 'name role')
@@ -28,7 +27,6 @@ export const getAnnouncements = async (req, res, next) => {
     next(err);
   }
 };
-
 // @desc    Create new civic announcement
 // @route   POST /api/announcements
 // @access  Private/Admin
