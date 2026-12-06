@@ -9,6 +9,8 @@ import DumpReport from '../models/DumpReport.js';
 import Announcement from '../models/Announcement.js';
 
 let memoryServer = null;
+let connectionPromise = null;
+let defaultDataSeeded = false;
 
 // Initial Bhopal wards, demo users, fleet, routes, and rewards seed helper if database is empty
 const ensureDefaultData = async () => {
@@ -215,44 +217,63 @@ const ensureDefaultData = async () => {
 };
 
 export const connectDB = async () => {
-  let primaryUri = process.env.MONGODB_URI;
-
-  // Safeguard: Check if primaryUri has unfilled placeholders like <db_username> or <...>
-  const hasPlaceholders = primaryUri && (primaryUri.includes('<') || primaryUri.includes('>'));
-  if (hasPlaceholders) {
-    console.warn(`[Database] MONGODB_URI contains unreplaced placeholder brackets (<...>). Falling back to local MongoDB.`);
-    primaryUri = 'mongodb://127.0.0.1:27017/kachra_bazar';
+  if (mongoose.connection.readyState === 1) {
+    return mongoose.connection;
   }
 
-  const fallbackLocalUri = 'mongodb://127.0.0.1:27017/kachra_bazar';
-  const targetUri = primaryUri || fallbackLocalUri;
+  if (connectionPromise) {
+    return connectionPromise;
+  }
 
-  try {
-    const conn = await mongoose.connect(targetUri, {
-      serverSelectionTimeoutMS: 2000,
-    });
-    console.log(`[Database] MongoDB connected successfully: ${conn.connection.host}/${conn.connection.name}`);
-    await ensureDefaultData();
-    return conn;
-  } catch (err) {
-    console.warn(`[Database] Connection to ${targetUri} failed: ${err.message}`);
+  connectionPromise = (async () => {
+    let primaryUri = process.env.MONGODB_URI;
 
-    // If targetUri wasn't local, try local MongoDB before in-memory
-    if (targetUri !== fallbackLocalUri) {
+    // Safeguard: Check if primaryUri has unfilled placeholders like <db_username> or <...>
+    const hasPlaceholders = primaryUri && (primaryUri.includes('<') || primaryUri.includes('>'));
+    if (hasPlaceholders) {
+      console.warn(`[Database] MONGODB_URI contains unreplaced placeholder brackets (<...>). Falling back to local MongoDB.`);
+      primaryUri = '';
+    }
+
+    const isServerless = Boolean(process.env.VERCEL);
+    const fallbackLocalUri = 'mongodb://127.0.0.1:27017/kachra_bazar';
+    const targetUri = primaryUri || (isServerless ? '' : fallbackLocalUri);
+
+    if (targetUri) {
+      try {
+        const conn = await mongoose.connect(targetUri, {
+          serverSelectionTimeoutMS: isServerless ? 5000 : 2000,
+        });
+        console.log(`[Database] MongoDB connected successfully: ${conn.connection.host}/${conn.connection.name}`);
+        if (!defaultDataSeeded) {
+          await ensureDefaultData();
+          defaultDataSeeded = true;
+        }
+        return conn;
+      } catch (err) {
+        console.warn(`[Database] Connection to primary MongoDB failed: ${err.message}`);
+      }
+    }
+
+    // If not in serverless and targetUri wasn't already local, try local MongoDB
+    if (!isServerless && targetUri !== fallbackLocalUri) {
       try {
         console.log(`[Database] Attempting fallback to local MongoDB (${fallbackLocalUri})...`);
         const localConn = await mongoose.connect(fallbackLocalUri, {
           serverSelectionTimeoutMS: 2000,
         });
         console.log(`[Database] Local MongoDB connected successfully: ${localConn.connection.host}/${localConn.connection.name}`);
-        await ensureDefaultData();
+        if (!defaultDataSeeded) {
+          await ensureDefaultData();
+          defaultDataSeeded = true;
+        }
         return localConn;
       } catch (localErr) {
         console.warn(`[Database] Local MongoDB unavailable (${localErr.message}).`);
       }
     }
 
-    // Ultimate fallback: Automated In-Memory MongoDB Server
+    // Embedded MongoDB fallback (available when mongodb-memory-server is installed in dev/test)
     console.log('[Database] Initializing automated embedded MongoDB instance...');
     try {
       const { MongoMemoryServer } = await import('mongodb-memory-server');
@@ -264,18 +285,32 @@ export const connectDB = async () => {
       const memoryUri = memoryServer.getUri();
       const conn = await mongoose.connect(memoryUri);
       console.log(`[Database] Embedded MongoDB initialized & connected at: ${memoryUri}`);
-      await ensureDefaultData();
+      if (!defaultDataSeeded) {
+        await ensureDefaultData();
+        defaultDataSeeded = true;
+      }
       return conn;
     } catch (fallbackErr) {
-      console.error('[Database] Failed to start embedded MongoDB fallback:', fallbackErr.message);
-      throw fallbackErr;
+      connectionPromise = null;
+      console.error('[Database] Failed to connect to MongoDB:', fallbackErr.message);
+      throw new Error('Database connection unavailable. Please configure MONGODB_URI.');
     }
+  })();
+
+  try {
+    return await connectionPromise;
+  } catch (err) {
+    connectionPromise = null;
+    throw err;
   }
 };
 
 export const disconnectDB = async () => {
+  connectionPromise = null;
+  defaultDataSeeded = false;
   await mongoose.disconnect();
   if (memoryServer) {
     await memoryServer.stop();
+    memoryServer = null;
   }
 };
