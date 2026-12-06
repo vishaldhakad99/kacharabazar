@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import api from '../api/client';
+import api, { setAuthToken, clearAuthToken } from '../api/client';
 import toast from 'react-hot-toast';
 
 export const useAuthStore = create((set, get) => ({
@@ -14,9 +14,11 @@ export const useAuthStore = create((set, get) => ({
         set({ user: res.user, isAuthenticated: true, loading: false });
         return res.user;
       }
+      clearAuthToken();
       set({ user: null, isAuthenticated: false, loading: false });
       return null;
     } catch (err) {
+      clearAuthToken();
       set({ user: null, isAuthenticated: false, loading: false });
       return null;
     }
@@ -27,6 +29,7 @@ export const useAuthStore = create((set, get) => ({
     try {
       const res = await api.post('/auth/login', { email, password });
       if (res.success) {
+        if (res.token) setAuthToken(res.token);
         set({ user: res.user, isAuthenticated: true, loading: false });
         toast.success(`Welcome back, ${res.user.name.split(' ')[0]}!`);
         return res.user;
@@ -44,6 +47,7 @@ export const useAuthStore = create((set, get) => ({
     try {
       const res = await api.post('/auth/register', formData);
       if (res.success) {
+        if (res.token) setAuthToken(res.token);
         set({ user: res.user, isAuthenticated: true, loading: false });
         toast.success('Registration successful! Welcome to Kachra Bazar.');
         return res.user;
@@ -62,6 +66,7 @@ export const useAuthStore = create((set, get) => ({
     } catch (err) {
       // Ignore
     } finally {
+      clearAuthToken();
       set({ user: null, isAuthenticated: false });
       toast.success('Logged out successfully.');
     }

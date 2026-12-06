@@ -4,11 +4,24 @@ let socket = null;
 
 export const getSocket = () => {
   if (!socket) {
-    const socketUrl = import.meta.env.VITE_SOCKET_URL || 'http://localhost:5000';
+    const isLocalHost =
+      typeof window !== 'undefined' &&
+      (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1');
+
+    const envUrl = import.meta.env.VITE_SOCKET_URL || '';
+    const isEnvLocal = /^http:\/\/(localhost|127\.0\.0\.1)/i.test(envUrl);
+
+    // Avoid dialing http://localhost from HTTPS deployments (e.g., Vercel serverless)
+    if (!isLocalHost && (!envUrl || isEnvLocal)) {
+      socket = { connected: false, on: () => {}, off: () => {}, emit: () => {} };
+      return socket;
+    }
+
+    const socketUrl = envUrl || 'http://localhost:5000';
     socket = io(socketUrl, {
       withCredentials: true,
       autoConnect: true,
-      reconnectionAttempts: 10,
+      reconnectionAttempts: 5,
       reconnectionDelay: 2000,
     });
 
