@@ -3,6 +3,7 @@ import { PickupRequest, User, Ward, Vehicle, Notification } from '../models/inde
 import { creditPoints } from '../services/pointsService.js';
 import { ECO_RULES } from '../config/ecoRules.js';
 import { notifyUser, broadcastToWard, emitToAll } from '../services/socket.js';
+import { escapeRegex } from '../middleware/security.js';
 
 // @desc    Create a new pickup request
 // @route   POST /api/pickups
@@ -84,7 +85,7 @@ export const getPickups = async (req, res, next) => {
     if (status) query.status = status;
     if (wasteType) query.wasteType = wasteType;
     if (search) {
-      query.address = { $regex: search, $options: 'i' };
+      query.address = { $regex: escapeRegex(search), $options: 'i' };
     }
 
     const safePage = Math.max(1, parseInt(page, 10) || 1);

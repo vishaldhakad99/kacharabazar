@@ -1,6 +1,15 @@
 import jwt from 'jsonwebtoken';
 import { User } from '../models/index.js';
 
+const DEV_FALLBACK_SECRET = 'kachra_bazar_super_secure_jwt_secret_sirte_2026';
+
+const getJwtSecret = () => {
+  if (!process.env.JWT_SECRET && process.env.NODE_ENV === 'production') {
+    console.warn('[Security Warning] JWT_SECRET environment variable is not set in production.');
+  }
+  return process.env.JWT_SECRET || DEV_FALLBACK_SECRET;
+};
+
 export const protect = async (req, res, next) => {
   try {
     let token = null;
@@ -23,8 +32,7 @@ export const protect = async (req, res, next) => {
     }
 
     // 2. Verify token
-    const secret = process.env.JWT_SECRET || 'kachra_bazar_super_secure_jwt_secret_sirte_2026';
-    const decoded = jwt.verify(token, secret);
+    const decoded = jwt.verify(token, getJwtSecret());
 
     // 3. Find user and check if active (passwordHash omitted by default)
     const user = await User.findById(decoded.id);
@@ -59,24 +67,30 @@ export const restrictTo = (...roles) => {
   };
 };
 
-export const getCookieOptions = () => ({
-  expires: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000), // 7 days
-  httpOnly: true,
-  sameSite: 'lax',
-  secure: process.env.NODE_ENV === 'production',
-  path: '/',
-});
+export const getCookieOptions = (req) => {
+  const isHttps = Boolean(
+    req?.secure ||
+      req?.headers?.['x-forwarded-proto'] === 'https' ||
+      process.env.VERCEL === '1'
+  );
+  return {
+    expires: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000), // 7 days
+    httpOnly: true,
+    sameSite: 'lax',
+    secure: isHttps,
+    path: '/',
+  };
+};
 
 // Generate JWT token and set httpOnly cookie
 export const sendTokenResponse = (user, statusCode, res) => {
-  const secret = process.env.JWT_SECRET || 'kachra_bazar_super_secure_jwt_secret_sirte_2026';
   const expiresIn = process.env.JWT_EXPIRES_IN || '7d';
 
-  const token = jwt.sign({ id: user._id, role: user.role }, secret, {
+  const token = jwt.sign({ id: user._id, role: user.role }, getJwtSecret(), {
     expiresIn,
   });
 
-  res.cookie('token', token, getCookieOptions());
+  res.cookie('token', token, getCookieOptions(res.req));
 
   const userObj = user.toObject ? user.toObject() : { ...user };
   delete userObj.passwordHash;

@@ -108,7 +108,13 @@ export const createVehicle = async (req, res, next) => {
 // @access  Private/Admin
 export const updateVehicle = async (req, res, next) => {
   try {
-    const vehicle = await Vehicle.findByIdAndUpdate(req.params.id, req.body, {
+    const allowedFields = ['regNumber', 'type', 'ward', 'driver', 'status', 'capacityKg'];
+    const updates = {};
+    for (const field of allowedFields) {
+      if (req.body[field] !== undefined) updates[field] = req.body[field];
+    }
+
+    const vehicle = await Vehicle.findByIdAndUpdate(req.params.id, updates, {
       new: true,
       runValidators: true,
     })

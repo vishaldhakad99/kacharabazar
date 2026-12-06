@@ -1,9 +1,20 @@
 export const errorHandler = (err, req, res, next) => {
   console.error('[Error]', err);
 
-  let statusCode = res.statusCode === 200 ? 500 : res.statusCode;
+  let statusCode = err.statusCode || (res.statusCode === 200 ? 500 : res.statusCode);
   let message = err.message || 'Internal Server Error';
   let errors = null;
+
+  // Malformed JSON request body
+  if (err instanceof SyntaxError && err.status === 400 && 'body' in err) {
+    statusCode = 400;
+    message = 'Invalid JSON payload provided.';
+  }
+
+  // Multer upload validation errors
+  if (err.name === 'MulterError' || message.startsWith('Invalid image file.')) {
+    statusCode = 400;
+  }
 
   // Mongoose validation error
   if (err.name === 'ValidationError') {

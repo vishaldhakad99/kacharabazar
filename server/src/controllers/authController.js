@@ -105,7 +105,7 @@ export const login = async (req, res, next) => {
 // @route   POST /api/auth/logout
 // @access  Public
 export const logout = (req, res) => {
-  const { expires, ...clearOpts } = getCookieOptions();
+  const { expires, ...clearOpts } = getCookieOptions(req);
   res.clearCookie('token', clearOpts);
 
   res.status(200).json({

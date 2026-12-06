@@ -89,7 +89,13 @@ export const createWard = async (req, res, next) => {
 // @access  Private/Admin
 export const updateWard = async (req, res, next) => {
   try {
-    const ward = await Ward.findByIdAndUpdate(req.params.id, req.body, {
+    const allowedFields = ['name', 'code', 'city', 'center', 'population', 'description'];
+    const updates = {};
+    for (const field of allowedFields) {
+      if (req.body[field] !== undefined) updates[field] = req.body[field];
+    }
+
+    const ward = await Ward.findByIdAndUpdate(req.params.id, updates, {
       new: true,
       runValidators: true,
     });

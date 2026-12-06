@@ -266,7 +266,13 @@ export const createReward = async (req, res, next) => {
 // @access  Private/Admin
 export const updateReward = async (req, res, next) => {
   try {
-    const reward = await Reward.findByIdAndUpdate(req.params.id, req.body, {
+    const allowedFields = ['title', 'description', 'category', 'pointsCost', 'stock', 'image', 'partnerName', 'terms', 'isActive'];
+    const updates = {};
+    for (const field of allowedFields) {
+      if (req.body[field] !== undefined) updates[field] = req.body[field];
+    }
+
+    const reward = await Reward.findByIdAndUpdate(req.params.id, updates, {
       new: true,
       runValidators: true,
     });

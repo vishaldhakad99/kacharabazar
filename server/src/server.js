@@ -2,8 +2,10 @@ import './config/env.js';
 import express from 'express';
 import http from 'http';
 import fs from 'fs';
+import os from 'os';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import mongoose from 'mongoose';
 import cors from 'cors';
 import helmet from 'helmet';
 import morgan from 'morgan';
@@ -14,6 +16,7 @@ import { initSocket } from './services/socket.js';
 import { startVehicleSimulator, stopVehicleSimulator } from './services/vehicleSimulator.js';
 import { notFound, errorHandler } from './middleware/errorHandler.js';
 import { apiLimiter, authLimiter } from './middleware/rateLimiter.js';
+import { sanitizeRequest } from './middleware/security.js';
 
 // Route imports
 import authRoutes from './routes/authRoutes.js';
@@ -37,52 +40,86 @@ const __dirname = path.dirname(__filename);
 
 const app = express();
 const server = http.createServer(app);
+const isServerless = Boolean(process.env.VERCEL);
+
+// Respect reverse-proxy headers (Vercel / Render / Nginx) for rate limiting and HTTPS cookies
+app.set('trust proxy', 1);
 
 // Disable fingerprinting header
 app.disable('x-powered-by');
 
-// Initialize Socket.io
-initSocket(server);
+// Initialize Socket.io only in persistent server environments
+if (!isServerless) {
+  initSocket(server);
+}
 
 // Security and utility middleware
 app.use(
   helmet({
-    contentSecurityPolicy: false, // Allows OSM map tiles and Unsplash images
+    contentSecurityPolicy: false, // Allows OSM map tiles, ImageKit, and Unsplash images
     crossOriginEmbedderPolicy: false,
+    referrerPolicy: { policy: 'strict-origin-when-cross-origin' },
+    frameguard: { action: 'sameorigin' },
   })
 );
 
-const allowedOrigins = [
+const configuredOrigins = (process.env.CLIENT_URL || '')
+  .split(',')
+  .map((s) => s.trim())
+  .filter(Boolean);
+
+const allowedOrigins = new Set([
   'http://localhost:5173',
   'http://127.0.0.1:5173',
-  process.env.CLIENT_URL || 'http://localhost:5173',
-];
+  'http://localhost:5000',
+  'http://127.0.0.1:5000',
+  'https://kacharabazar.vercel.app',
+  ...configuredOrigins,
+  ...(process.env.VERCEL_URL ? [`https://${process.env.VERCEL_URL}`] : []),
+]);
+
+const isAllowedOrigin = (origin) => {
+  if (!origin || allowedOrigins.has(origin)) return true;
+  if (/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin)) return true;
+  if (/^https:\/\/kacharabazar(?:-[a-z0-9-]+)?\.vercel\.app$/i.test(origin)) return true;
+  return false;
+};
 
 app.use(
   cors({
     origin: function (origin, callback) {
-      // allow requests with no origin (like mobile apps or curl)
-      if (!origin || allowedOrigins.includes(origin)) {
+      if (isAllowedOrigin(origin)) {
         return callback(null, true);
       }
-      return callback(null, true); // Dev permissive for localhost variants
+      const corsErr = new Error('CORS policy: Origin not allowed');
+      corsErr.statusCode = 403;
+      return callback(corsErr, false);
     },
     credentials: true,
+    methods: ['GET', 'POST', 'PATCH', 'PUT', 'DELETE', 'OPTIONS'],
+    allowedHeaders: ['Content-Type', 'Authorization'],
   })
 );
 
 app.use(cookieParser());
 app.use(express.json({ limit: '10mb' }));
 app.use(express.urlencoded({ extended: true, limit: '10mb' }));
+app.use(sanitizeRequest);
 
 if (process.env.NODE_ENV !== 'test') {
   app.use(morgan('dev'));
 }
 
-// Serve uploaded static files (both /uploads and /api/uploads to prevent 404s)
-const uploadsDir = path.join(__dirname, '../uploads');
-if (!fs.existsSync(uploadsDir)) {
-  fs.mkdirSync(uploadsDir, { recursive: true });
+// Serve uploaded static files safely (use writable /tmp on serverless read-only filesystem)
+const uploadsDir = isServerless
+  ? path.join(os.tmpdir(), 'kachra_bazar_uploads')
+  : path.join(__dirname, '../uploads');
+try {
+  if (!fs.existsSync(uploadsDir)) {
+    fs.mkdirSync(uploadsDir, { recursive: true });
+  }
+} catch (dirErr) {
+  console.warn('[Uploads] Could not initialize local uploads directory:', dirErr.message);
 }
 app.use('/uploads', express.static(uploadsDir));
 app.use('/api/uploads', express.static(uploadsDir));
@@ -104,12 +141,29 @@ app.get('/', (req, res) => {
 
 // Health check route
 app.get('/api/health', (req, res) => {
+  const readyStates = ['disconnected', 'connected', 'connecting', 'disconnecting'];
   res.status(200).json({
     success: true,
     message: 'Kachra Bazar API is running smoothly',
     timestamp: new Date().toISOString(),
     service: 'Municipal Waste Management Engine - Bhopal',
+    database: readyStates[mongoose.connection.readyState] || 'unknown',
+    environment: isServerless ? 'vercel-serverless' : process.env.NODE_ENV || 'development',
   });
+});
+
+// Ensure database connection on API requests (supports serverless cold starts)
+app.use('/api', async (req, res, next) => {
+  if (req.path === '/health') return next();
+  try {
+    await connectDB();
+    next();
+  } catch (err) {
+    return res.status(503).json({
+      success: false,
+      message: err.message || 'Database connection unavailable.',
+    });
+  }
 });
 
 // Apply general API rate limiting
@@ -150,8 +204,8 @@ app.use(errorHandler);
 
 const PORT = process.env.PORT || 5000;
 
-// Start server if not running inside Jest test
-if (process.env.NODE_ENV !== 'test') {
+// Start server if running standalone (skip in Jest test & Vercel serverless)
+if (process.env.NODE_ENV !== 'test' && !isServerless) {
   connectDB().then(() => {
     // Start background live vehicle simulator
     startVehicleSimulator();
