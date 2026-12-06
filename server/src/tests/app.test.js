@@ -413,4 +413,39 @@ describe('Kachra Bazar Full Stack API Tests', () => {
       expect(badStatusRes.statusCode).toBe(400);
     });
   });
+
+  describe('6. Security Hardening (NoSQL Sanitization, CORS & Regex Safety)', () => {
+    it('Blocks unauthorized cross-origin requests with 403 CORS error', async () => {
+      const res = await request(app)
+        .get('/api/health')
+        .set('Origin', 'https://evil-attacker.example.com');
+
+      expect(res.statusCode).toBe(403);
+      expect(res.body.success).toBe(false);
+    });
+
+    it('Allows Vercel deployment origin via CORS', async () => {
+      const res = await request(app)
+        .get('/api/health')
+        .set('Origin', 'https://kacharabazar.vercel.app');
+
+      expect(res.statusCode).toBe(200);
+      expect(res.headers['access-control-allow-origin']).toBe('https://kacharabazar.vercel.app');
+    });
+
+    it('Strips NoSQL operator keys ($) and safely escapes regex search characters', async () => {
+      const nosqlRes = await request(app)
+        .post('/api/auth/login')
+        .send({ email: { $ne: null }, password: { $gt: '' } });
+
+      expect(nosqlRes.statusCode).toBe(400);
+
+      const searchRes = await request(app)
+        .get('/api/pickups?search=([a-z]+)+')
+        .set('Authorization', `Bearer ${adminToken}`);
+
+      expect(searchRes.statusCode).toBe(200);
+      expect(searchRes.body.success).toBe(true);
+    });
+  });
 });
