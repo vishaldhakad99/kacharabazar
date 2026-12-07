@@ -44,7 +44,7 @@ const ProfilePage = () => {
 
     const fetchWards = async () => {
       try {
-        const res = await api.get('/wards');
+        const res = await api.get('/wards', { silent: true });
         setWards(res.wards || res.data?.wards || (Array.isArray(res) ? res : []));
       } catch (err) {
         // Ignore
@@ -70,7 +70,7 @@ const ProfilePage = () => {
       }
       toast.success('Profile details updated successfully!');
     } catch (err) {
-      toast.error(err.response?.data?.message || 'Failed to update profile.');
+      // Handled by api interceptor
     } finally {
       setSavingProfile(false);
     }
@@ -99,7 +99,7 @@ const ProfilePage = () => {
       setNewPassword('');
       setConfirmPassword('');
     } catch (err) {
-      toast.error(err.response?.data?.message || 'Failed to update password.');
+      // Handled by api interceptor
     } finally {
       setSavingPassword(false);
     }

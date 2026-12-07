@@ -15,6 +15,7 @@ export const RegisterPage = () => {
     address: '',
   });
   const [wards, setWards] = useState([]);
+  const [wardsLoaded, setWardsLoaded] = useState(false);
   const [loading, setLoading] = useState(false);
 
   const { register } = useAuthStore();
@@ -23,7 +24,7 @@ export const RegisterPage = () => {
   useEffect(() => {
     const fetchWards = async () => {
       try {
-        const res = await api.get('/wards');
+        const res = await api.get('/wards', { silent: true });
         const fetchedWards = res.wards || res.data?.wards || (Array.isArray(res) ? res : []);
         if (fetchedWards && fetchedWards.length > 0) {
           setWards(fetchedWards);
@@ -34,6 +35,8 @@ export const RegisterPage = () => {
         }
       } catch (err) {
         console.error('Failed to fetch Bhopal wards:', err);
+      } finally {
+        setWardsLoaded(true);
       }
     };
     fetchWards();
@@ -62,7 +65,10 @@ export const RegisterPage = () => {
         navigate('/dashboard');
       }
     } catch (err) {
-      toast.error(err.message || 'Registration failed. Please check your details.');
+      // Interceptor displays API error toast; only show fallback if missing
+      if (!err?.message) {
+        toast.error('Registration failed. Please check your details.');
+      }
     } finally {
       setLoading(false);
     }
@@ -187,7 +193,9 @@ export const RegisterPage = () => {
                   className="w-full px-3 py-2.5 rounded-xl text-xs bg-stone-50/80 dark:bg-gray-800 border border-stone-200 dark:border-gray-700 text-stone-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 transition-all"
                 >
                   {wards.length === 0 ? (
-                    <option value="">Loading Bhopal Wards...</option>
+                    <option value="">
+                      {wardsLoaded ? 'Bhopal Default Ward (Auto)' : 'Loading Bhopal Wards...'}
+                    </option>
                   ) : (
                     wards.map((w) => (
                       <option key={w._id} value={w._id}>

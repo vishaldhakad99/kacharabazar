@@ -94,7 +94,9 @@ const AdminRewardsPage = () => {
       });
       fetchCatalog();
     } catch (err) {
-      toast.error(err.response?.data?.message || 'Failed to create reward item.');
+      if (!err?.message) {
+        toast.error('Failed to create reward item.');
+      }
     } finally {
       setSubmitting(false);
     }
