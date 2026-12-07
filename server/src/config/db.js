@@ -276,7 +276,9 @@ export const connectDB = async () => {
     // Embedded MongoDB fallback (available when mongodb-memory-server is installed in dev/test)
     console.log('[Database] Initializing automated embedded MongoDB instance...');
     try {
-      const { MongoMemoryServer } = await import('mongodb-memory-server');
+      // Indirect import specifier keeps serverless bundlers from tracing dev-only binaries
+      const memoryPkg = 'mongodb-memory-server';
+      const { MongoMemoryServer } = await import(memoryPkg);
       memoryServer = await MongoMemoryServer.create({
         instance: {
           dbName: 'kachra_bazar',

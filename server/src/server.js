@@ -139,8 +139,8 @@ app.get('/', (req, res) => {
   });
 });
 
-// Health check route
-app.get('/api/health', (req, res) => {
+// Health check & API root routes
+const sendHealthPayload = (req, res) => {
   const readyStates = ['disconnected', 'connected', 'connecting', 'disconnecting'];
   res.status(200).json({
     success: true,
@@ -150,11 +150,14 @@ app.get('/api/health', (req, res) => {
     database: readyStates[mongoose.connection.readyState] || 'unknown',
     environment: isServerless ? 'vercel-serverless' : process.env.NODE_ENV || 'development',
   });
-});
+};
+
+app.get('/api', sendHealthPayload);
+app.get('/api/health', sendHealthPayload);
 
 // Ensure database connection on API requests (supports serverless cold starts)
 app.use('/api', async (req, res, next) => {
-  if (req.path === '/health') return next();
+  if (req.path === '/' || req.path === '/health') return next();
   try {
     await connectDB();
     next();
@@ -186,16 +189,18 @@ app.use('/api/announcements', announcementRoutes);
 app.use('/api/issues', issueRoutes);
 app.use('/api/uploads', uploadRoutes);
 
-// SPA fallback for frontend routes in production / preview builds
-const clientDistDir = path.join(__dirname, '../../client/dist');
-if (fs.existsSync(clientDistDir)) {
-  app.use(express.static(clientDistDir));
-  app.get('*', (req, res, next) => {
-    if (req.originalUrl.startsWith('/api') || req.originalUrl.startsWith('/uploads')) {
-      return next();
-    }
-    res.sendFile(path.join(clientDistDir, 'index.html'));
-  });
+// SPA fallback for frontend routes in local/standalone production builds (skip in serverless)
+if (!isServerless) {
+  const clientDistDir = path.join(__dirname, '../../client/dist');
+  if (fs.existsSync(clientDistDir)) {
+    app.use(express.static(clientDistDir));
+    app.get('*', (req, res, next) => {
+      if (req.originalUrl.startsWith('/api') || req.originalUrl.startsWith('/uploads')) {
+        return next();
+      }
+      res.sendFile(path.join(clientDistDir, 'index.html'));
+    });
+  }
 }
 
 // Catch 404 & Central Error Handling
