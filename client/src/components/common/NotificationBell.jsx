@@ -13,13 +13,13 @@ export const NotificationBell = () => {
 
   const fetchNotifications = async () => {
     try {
-      const res = await api.get('/notifications');
+      const res = await api.get('/notifications', { silent: true });
       if (res.success) {
         setNotifications(res.notifications || []);
         setUnreadCount(res.unreadCount || 0);
       }
     } catch (err) {
-      // Ignore
+      // Ignore background fetch errors
     }
   };
 

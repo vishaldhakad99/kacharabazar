@@ -12,12 +12,12 @@ export const PublicHotspotMap = () => {
   useEffect(() => {
     const fetchPublicDumps = async () => {
       try {
-        const res = await api.get('/dumps/public');
+        const res = await api.get('/dumps/public', { silent: true });
         if (res.success) {
           setDumps(res.dumps || []);
         }
       } catch (err) {
-        // Ignore
+        // Silent fallback on landing page when API is waking up or unavailable
       } finally {
         setLoading(false);
       }

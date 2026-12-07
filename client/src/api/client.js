@@ -55,9 +55,10 @@ api.interceptors.response.use(
       clearAuthToken();
     }
 
-    // Avoid toaster on silent auth check failures
+    // Avoid toast spam on silent/background requests (e.g. /auth/me, landing map preload)
     const isAuthMe = error.config?.url?.includes('/auth/me');
-    if (!isAuthMe && error.response?.status !== 401) {
+    const isSilent = Boolean(error.config?.silent);
+    if (!isAuthMe && !isSilent && error.response?.status !== 401) {
       toast.error(message);
     }
 
