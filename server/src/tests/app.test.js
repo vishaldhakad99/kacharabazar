@@ -447,5 +447,26 @@ describe('Kachra Bazar Full Stack API Tests', () => {
       expect(searchRes.statusCode).toBe(200);
       expect(searchRes.body.success).toBe(true);
     });
+
+    it('Returns structured JSON 200 on /api and JSON 404 on unknown endpoints', async () => {
+      const apiRootRes = await request(app).get('/api');
+      expect(apiRootRes.statusCode).toBe(200);
+      expect(apiRootRes.body.success).toBe(true);
+
+      const unknownRes = await request(app).get('/api/nonexistent-endpoint-check');
+      expect(unknownRes.statusCode).toBe(404);
+      expect(unknownRes.body.success).toBe(false);
+      expect(unknownRes.body.message).toContain('API endpoint not found');
+    });
+
+    it('Resolves /api/rewards/my-redemptions before /:id routes', async () => {
+      const res = await request(app)
+        .get('/api/rewards/my-redemptions')
+        .set('Authorization', `Bearer ${citizenToken}`);
+
+      expect(res.statusCode).toBe(200);
+      expect(res.body.success).toBe(true);
+      expect(Array.isArray(res.body.redemptions)).toBe(true);
+    });
   });
 });
