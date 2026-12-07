@@ -19,13 +19,14 @@ router.get('/', getRewards);
 // Protected routes
 router.use(protect);
 
-router.post('/:id/redeem', restrictTo('citizen', 'admin'), redeemReward);
+// Static citizen & admin redemption routes before parameterized :id routes
 router.get('/my-redemptions', restrictTo('citizen', 'admin'), getMyRedemptions);
-
-// Admin rewards and redemptions management
 router.get('/redemptions', restrictTo('admin'), getAllRedemptions);
 router.patch('/redemptions/:id', restrictTo('admin'), updateRedemptionStatus);
+
+// Catalog CRUD & redemption action
 router.post('/', restrictTo('admin'), createReward);
+router.post('/:id/redeem', restrictTo('citizen', 'admin'), redeemReward);
 router.patch('/:id', restrictTo('admin'), updateReward);
 router.delete('/:id', restrictTo('admin'), deleteReward);
 
