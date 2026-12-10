@@ -11,7 +11,7 @@ import helmet from 'helmet';
 import morgan from 'morgan';
 import cookieParser from 'cookie-parser';
 
-import { connectDB, disconnectDB } from './config/db.js';
+import { connectDB, disconnectDB, getLastDbError } from './config/db.js';
 import { initSocket } from './services/socket.js';
 import { startVehicleSimulator, stopVehicleSimulator } from './services/vehicleSimulator.js';
 import { notFound, errorHandler } from './middleware/errorHandler.js';
@@ -142,12 +142,17 @@ app.get('/', (req, res) => {
 // Health check & API root routes
 const sendHealthPayload = (req, res) => {
   const readyStates = ['disconnected', 'connected', 'connecting', 'disconnecting'];
+  const uri = process.env.MONGODB_URI || '';
+  const hasMongoUri = Boolean(uri && !uri.includes('<') && !uri.includes('>'));
+  const dbError = getLastDbError();
   res.status(200).json({
     success: true,
     message: 'Kachra Bazar API is running smoothly',
     timestamp: new Date().toISOString(),
     service: 'Municipal Waste Management Engine - Bhopal',
     database: readyStates[mongoose.connection.readyState] || 'unknown',
+    envConfigured: hasMongoUri,
+    ...(dbError ? { dbError } : {}),
     environment: isServerless ? 'vercel-serverless' : process.env.NODE_ENV || 'development',
   });
 };

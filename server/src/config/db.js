@@ -11,6 +11,9 @@ import Announcement from '../models/Announcement.js';
 let memoryServer = null;
 let connectionPromise = null;
 let defaultDataSeeded = false;
+let lastDbError = null;
+
+export const getLastDbError = () => lastDbError;
 
 // Initial Bhopal wards, demo users, fleet, routes, and rewards seed helper if database is empty
 const ensureDefaultData = async () => {
@@ -250,6 +253,7 @@ export const connectDB = async () => {
         const conn = await mongoose.connect(targetUri, {
           serverSelectionTimeoutMS: isServerless || isRemoteUri ? 6000 : 2000,
         });
+        lastDbError = null;
         console.log(`[Database] MongoDB connected successfully: ${conn.connection.host}/${conn.connection.name}`);
         if (!defaultDataSeeded) {
           await ensureDefaultData();
@@ -257,8 +261,17 @@ export const connectDB = async () => {
         }
         return conn;
       } catch (err) {
+        lastDbError = err.message;
         console.warn(`[Database] Connection to primary MongoDB failed: ${err.message}`);
+        if (isServerless) {
+          throw new Error(`MongoDB Atlas connection failed (${err.message}). Check Atlas Network Access (0.0.0.0/0) and credentials.`);
+        }
       }
+    } else if (isServerless) {
+      lastDbError = hasPlaceholders
+        ? 'MONGODB_URI contains unreplaced <...> placeholders'
+        : 'MONGODB_URI environment variable is not set on this Vercel project';
+      throw new Error(`Database connection unavailable: ${lastDbError}.`);
     }
 
     // If not in serverless and targetUri wasn't already local, try local MongoDB
@@ -268,6 +281,7 @@ export const connectDB = async () => {
         const localConn = await mongoose.connect(fallbackLocalUri, {
           serverSelectionTimeoutMS: 2000,
         });
+        lastDbError = null;
         console.log(`[Database] Local MongoDB connected successfully: ${localConn.connection.host}/${localConn.connection.name}`);
         if (!defaultDataSeeded) {
           await ensureDefaultData();
@@ -292,6 +306,7 @@ export const connectDB = async () => {
       });
       const memoryUri = memoryServer.getUri();
       const conn = await mongoose.connect(memoryUri);
+      lastDbError = null;
       console.log(`[Database] Embedded MongoDB initialized & connected at: ${memoryUri}`);
       if (!defaultDataSeeded) {
         await ensureDefaultData();
@@ -300,6 +315,7 @@ export const connectDB = async () => {
       return conn;
     } catch (fallbackErr) {
       connectionPromise = null;
+      lastDbError = fallbackErr.message;
       console.error('[Database] Failed to connect to MongoDB:', fallbackErr.message);
       throw new Error('Database connection unavailable. Please configure MONGODB_URI.');
     }
