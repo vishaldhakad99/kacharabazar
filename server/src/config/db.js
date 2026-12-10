@@ -228,6 +228,11 @@ export const connectDB = async () => {
   connectionPromise = (async () => {
     let primaryUri = process.env.MONGODB_URI;
 
+    // Never allow test runs to mutate a remote MongoDB Atlas cluster
+    if (process.env.NODE_ENV === 'test' && primaryUri && primaryUri.startsWith('mongodb+srv://')) {
+      primaryUri = '';
+    }
+
     // Safeguard: Check if primaryUri has unfilled placeholders like <db_username> or <...>
     const hasPlaceholders = primaryUri && (primaryUri.includes('<') || primaryUri.includes('>'));
     if (hasPlaceholders) {
@@ -238,11 +243,12 @@ export const connectDB = async () => {
     const isServerless = Boolean(process.env.VERCEL);
     const fallbackLocalUri = 'mongodb://127.0.0.1:27017/kachra_bazar';
     const targetUri = primaryUri || (isServerless ? '' : fallbackLocalUri);
+    const isRemoteUri = Boolean(targetUri) && (targetUri.startsWith('mongodb+srv://') || !targetUri.includes('127.0.0.1'));
 
     if (targetUri) {
       try {
         const conn = await mongoose.connect(targetUri, {
-          serverSelectionTimeoutMS: isServerless ? 5000 : 2000,
+          serverSelectionTimeoutMS: isServerless || isRemoteUri ? 6000 : 2000,
         });
         console.log(`[Database] MongoDB connected successfully: ${conn.connection.host}/${conn.connection.name}`);
         if (!defaultDataSeeded) {
