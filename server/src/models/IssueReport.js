@@ -8,6 +8,7 @@ const issueReportSchema = new mongoose.Schema(
       required: true,
       index: true,
     },
+    
     vehicle: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'Vehicle',
