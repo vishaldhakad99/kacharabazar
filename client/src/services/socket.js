@@ -11,7 +11,6 @@ export const getSocket = () => {
     const envUrl = import.meta.env.VITE_SOCKET_URL || '';
     const isEnvLocal = /^http:\/\/(localhost|127\.0\.0\.1)/i.test(envUrl);
 
-    // Avoid dialing http://localhost from HTTPS deployments (e.g., Vercel serverless)
     if (!isLocalHost && (!envUrl || isEnvLocal)) {
       socket = { connected: false, on: () => {}, off: () => {}, emit: () => {} };
       return socket;
